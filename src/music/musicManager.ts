@@ -32,6 +32,7 @@ class MusicManager {
     guild: Guild,
     voiceChannel: VoiceBasedChannel,
     textChannelId: string,
+    initialVolume?: number,
   ): Promise<GuildMusicSession> {
     const existing = this.getSession(guild.id);
     if (existing) {
@@ -52,6 +53,7 @@ class MusicManager {
       guildId: guild.id,
       voiceChannelId: voiceChannel.id,
       textChannelId,
+      initialVolume,
       adapterCreator: guild.voiceAdapterCreator as DiscordGatewayAdapterCreator,
       client: guild.client,
       onDestroyed: (destroyedGuildId) => {

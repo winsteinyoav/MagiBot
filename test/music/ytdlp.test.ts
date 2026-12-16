@@ -435,11 +435,31 @@ describe('createTrackAudioPipeline', () => {
 
     assert.equal(calls[1].cmd, 'ffmpeg');
     assert.equal(calls[1].opts?.shell, false);
-    assert.ok(calls[1].args.includes('libopus'));
-    assert.ok(calls[1].args.includes('ogg'));
+    assert.ok(calls[1].args.includes('-f'));
+    assert.ok(calls[1].args.includes('s16le'));
+    assert.ok(calls[1].args.includes('48000'));
     assert.ok(calls[1].args.includes('pipe:0'));
     assert.ok(calls[1].args.includes('pipe:1'));
     assert.equal(pipeline.resource.metadata, track);
+    assert.ok(pipeline.resource.volume);
+    assert.equal(pipeline.resource.volume.volume, 0.4);
+
+    pipeline.destroy();
+  });
+
+  it('applies custom volumePercent to the inline volume transformer', () => {
+    const ytdlpProc = createFakeChildProcess();
+    const ffmpegProc = createFakeChildProcess();
+    let idx = 0;
+
+    const spawnFn = (() => {
+      idx += 1;
+      return (idx === 1 ? ytdlpProc : ffmpegProc) as unknown as ChildProcess;
+    }) as unknown as typeof import('node:child_process').spawn;
+
+    const pipeline = createTrackAudioPipeline(makeTrack(), undefined, { spawnFn }, 75);
+    assert.ok(pipeline.resource.volume);
+    assert.equal(pipeline.resource.volume.volume, 0.75);
 
     pipeline.destroy();
   });

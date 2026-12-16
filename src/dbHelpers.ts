@@ -176,3 +176,37 @@ export async function getCommandChannels(guildID: string) {
   const configuration = await getConfiguration(guildID);
   return configuration.commandChannels;
 }
+
+export const DEFAULT_MUSIC_VOLUME = 40;
+export const MIN_MUSIC_VOLUME = 0;
+export const MAX_MUSIC_VOLUME = 100;
+
+function clampMusicVolume(volume: number): number {
+  if (!Number.isFinite(volume)) {
+    return DEFAULT_MUSIC_VOLUME;
+  }
+  return Math.min(
+    MAX_MUSIC_VOLUME,
+    Math.max(MIN_MUSIC_VOLUME, Math.round(volume)),
+  );
+}
+
+export async function getMusicVolume(guildID: string): Promise<number> {
+  const configuration = await getConfiguration(guildID);
+  if (
+    typeof configuration.musicVolume !== 'number'
+    || Number.isNaN(configuration.musicVolume)
+  ) {
+    return DEFAULT_MUSIC_VOLUME;
+  }
+  return clampMusicVolume(configuration.musicVolume);
+}
+
+export async function setMusicVolume(
+  guildID: string,
+  volume: number,
+): Promise<number> {
+  const clamped = clampMusicVolume(volume);
+  await setConfiguration(guildID, { musicVolume: clamped });
+  return clamped;
+}

@@ -27,6 +27,7 @@ export type Configuration = {
   defaultJoinsoundTitle?: string;
   defaultLeavesound?: string;
   defaultLeavesoundTitle?: string;
+  musicVolume?: number;
 };
 const configurationSchema = new mongoose.Schema<Configuration>(
   {
@@ -81,6 +82,10 @@ const configurationSchema = new mongoose.Schema<Configuration>(
     },
     defaultLeavesoundTitle: {
       type: String,
+      required: false,
+    },
+    musicVolume: {
+      type: Number,
       required: false,
     },
   },

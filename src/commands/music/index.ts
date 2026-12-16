@@ -7,7 +7,11 @@ import {
   Message,
 } from 'discord.js';
 import { trackGenericEvent } from '../../analytics';
-import { isJoinableVc } from '../../dbHelpers';
+import {
+  getMusicVolume,
+  isJoinableVc,
+  setMusicVolume,
+} from '../../dbHelpers';
 import {
   buildMusicControlRow,
   buildNowPlayingEmbed,
@@ -53,7 +57,16 @@ const slashCommand = new SlashCommandBuilder()
     .setDescription('Show the currently playing track.'))
   .addSubcommand((subcommand) => subcommand
     .setName('queue')
-    .setDescription('Show the current music queue.'));
+    .setDescription('Show the current music queue.'))
+  .addSubcommand((subcommand) => subcommand
+    .setName('volume')
+    .setDescription('View or set the music playback volume (0-100%, default 40%).')
+    .addIntegerOption((option) => option
+      .setName('percent')
+      .setDescription('Volume percentage (0-100). Leave empty to view current volume.')
+      .setMinValue(0)
+      .setMaxValue(100)
+      .setRequired(false)));
 
 async function handlePlay(interaction: ChatInputCommandInteraction): Promise<void> {
   const guild = interaction.guild!;
@@ -152,10 +165,12 @@ async function handlePlay(interaction: ChatInputCommandInteraction): Promise<voi
       return;
     }
 
+    const musicVolume = await getMusicVolume(guild.id);
     const session = await musicManager.getOrCreateSession(
       guild,
       voiceChannel,
       interaction.channelId,
+      musicVolume,
     );
 
     const { startedImmediately, position } = session.enqueue(track);
@@ -250,7 +265,8 @@ async function runCommand(
     | 'pause'
     | 'resume'
     | 'nowplaying'
-    | 'queue';
+    | 'queue'
+    | 'volume';
 
   if (subcommand === 'play') {
     await handlePlay(interaction);
@@ -361,6 +377,27 @@ async function runCommand(
     }
     const queueEmbed = buildQueueEmbed(snapshot);
     await interaction.reply({ embeds: [queueEmbed] });
+    return;
+  }
+
+  if (subcommand === 'volume') {
+    const percent = interaction.options.getInteger('percent');
+    if (percent === null) {
+      const activeSession = musicManager.getSession(guild.id);
+      const currentVolume = activeSession
+        ? activeSession.getVolume()
+        : await getMusicVolume(guild.id);
+      await interaction.reply(
+        `Music volume is currently **${currentVolume}%** (joinsounds/leavesounds are unaffected).`,
+      );
+      return;
+    }
+
+    const savedVolume = await setMusicVolume(guild.id, percent);
+    musicManager.getSession(guild.id)?.setVolume(savedVolume);
+    await interaction.reply(
+      `Music volume set to **${savedVolume}%** (joinsounds/leavesounds are unaffected).`,
+    );
   }
 }
 

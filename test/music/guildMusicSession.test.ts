@@ -108,6 +108,7 @@ class FakeAudioPlayer extends EventEmitter {
 interface FakePipelineRecord {
   track: Track;
   destroyCalls: number;
+  volumeHistory: number[];
   triggerError: (err: MusicError) => void;
 }
 
@@ -121,6 +122,7 @@ function createFakePipelineFactory() {
     const record: FakePipelineRecord = {
       track,
       destroyCalls: 0,
+      volumeHistory: [],
       triggerError: (err: MusicError) => {
         if (onPipelineError) {
           onPipelineError(err);
@@ -129,8 +131,19 @@ function createFakePipelineFactory() {
     };
     records.push(record);
 
+    const fakeVolume = {
+      volume: 1,
+      setVolume: (val: number) => {
+        fakeVolume.volume = val;
+        record.volumeHistory.push(val);
+      },
+    };
+
     return {
-      resource: { metadata: track } as unknown as AudioResource<Track>,
+      resource: {
+        metadata: track,
+        volume: fakeVolume,
+      } as unknown as AudioResource<Track>,
       ytdlpProcess: {} as ChildProcess,
       ffmpegProcess: {} as ChildProcess,
       destroy: () => {
@@ -527,5 +540,44 @@ describe('GuildMusicSession', () => {
     await wait(90);
     assert.equal(destroyed2, true);
     assert.equal(session2.getState(), SessionState.DESTROYED);
+  });
+
+  it('defaults music volume to 40%, clamps out-of-range values, and applies live setVolume updates', () => {
+    const conn = new FakeVoiceConnection();
+    const player = new FakeAudioPlayer();
+    const { factory, records } = createFakePipelineFactory();
+
+    const session = new GuildMusicSession({
+      guildId: 'g-vol',
+      voiceChannelId: 'vc1',
+      textChannelId: 'tc1',
+      connection: conn as unknown as VoiceConnection,
+      player: player as unknown as AudioPlayer,
+      createPipeline: factory,
+    });
+
+    assert.equal(session.getVolume(), 40);
+
+    session.enqueue(makeTrack(1));
+    session.enqueue(makeTrack(2));
+    assert.deepEqual(records[0].volumeHistory, [0.4]);
+
+    // Live volume update applies immediately to active track
+    assert.equal(session.setVolume(65), 65);
+    assert.equal(session.getVolume(), 65);
+    assert.deepEqual(records[0].volumeHistory, [0.4, 0.65]);
+
+    // Clamping bounds
+    assert.equal(session.setVolume(150), 100);
+    assert.equal(session.setVolume(-20), 0);
+    assert.equal(session.setVolume(25), 25);
+
+    // Next track inherits updated volume
+    player.simulatePlaying();
+    player.simulateTrackEnd();
+    assert.equal(records.length, 2);
+    assert.deepEqual(records[1].volumeHistory, [0.25]);
+
+    session.destroy();
   });
 });

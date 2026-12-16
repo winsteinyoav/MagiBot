@@ -12,6 +12,7 @@ export const MAX_QUERY_LENGTH = 500;
 export const MAX_TRACK_DURATION_SEC = 10800; // 3 hours
 export const RESOLVE_TIMEOUT_MS = 15_000;
 export const MAX_STDOUT_BYTES = 2 * 1024 * 1024; // 2 MiB
+export const DEFAULT_MUSIC_VOLUME_PERCENT = 40;
 const MAX_STDERR_BYTES = 64 * 1024; // 64 KiB
 const SIGKILL_GRACE_MS = 2_000;
 
@@ -574,6 +575,7 @@ export function createTrackAudioPipeline(
   track: Track,
   onPipelineError?: (error: MusicError) => void,
   deps?: YtdlpDeps,
+  volumePercent: number = DEFAULT_MUSIC_VOLUME_PERCENT,
 ): AudioStreamPipeline {
   const spawnFn = deps?.spawnFn ?? spawn;
   const ytdlpPath = deps?.ytdlpPath ?? 'yt-dlp';
@@ -596,13 +598,9 @@ export function createTrackAudioPipeline(
     '-loglevel', 'error',
     '-i', 'pipe:0',
     '-vn',
-    '-f', 'ogg',
-    '-c:a', 'libopus',
+    '-f', 's16le',
     '-ar', '48000',
     '-ac', '2',
-    '-b:a', '128k',
-    '-vbr', 'on',
-    '-application', 'audio',
     'pipe:1',
   ];
 
@@ -770,9 +768,15 @@ export function createTrackAudioPipeline(
   ytdlpProcess.stdout.pipe(ffmpegProcess.stdin);
 
   const resource = createAudioResource(ffmpegProcess.stdout, {
-    inputType: StreamType.OggOpus,
+    inputType: StreamType.Raw,
+    inlineVolume: true,
     metadata: track,
   });
+
+  const clampedVolume = Number.isFinite(volumePercent)
+    ? Math.min(100, Math.max(0, Math.round(volumePercent)))
+    : DEFAULT_MUSIC_VOLUME_PERCENT;
+  resource.volume?.setVolume(clampedVolume / 100);
 
   return {
     resource,

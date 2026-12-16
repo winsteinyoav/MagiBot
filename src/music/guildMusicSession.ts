@@ -22,7 +22,10 @@ import {
   SessionState,
   Track,
 } from './types';
-import { createTrackAudioPipeline } from './ytdlp';
+import {
+  createTrackAudioPipeline,
+  DEFAULT_MUSIC_VOLUME_PERCENT,
+} from './ytdlp';
 
 export const MAX_QUEUE_LENGTH = 50;
 export const IDLE_DISCONNECT_MS = 30_000;
@@ -30,6 +33,18 @@ export const VOICE_READY_TIMEOUT_MS = 15_000;
 export const MAX_CONSECUTIVE_ERRORS = 3;
 export const RECONNECT_GRACE_MS = 5_000;
 export const DEFAULT_SFX_TIMEOUT_MS = 10_000;
+export const MIN_MUSIC_VOLUME_PERCENT = 0;
+export const MAX_MUSIC_VOLUME_PERCENT = 100;
+
+function clampVolumePercent(volumePercent: number, fallback: number): number {
+  if (!Number.isFinite(volumePercent)) {
+    return fallback;
+  }
+  return Math.min(
+    MAX_MUSIC_VOLUME_PERCENT,
+    Math.max(MIN_MUSIC_VOLUME_PERCENT, Math.round(volumePercent)),
+  );
+}
 
 export interface GuildMusicSessionOptions {
   guildId: string;
@@ -51,6 +66,7 @@ export interface GuildMusicSessionOptions {
   reconnectGraceMs?: number;
   maxQueueLength?: number;
   maxConsecutiveErrors?: number;
+  initialVolume?: number;
 }
 
 export class GuildMusicSession {
@@ -107,6 +123,8 @@ export class GuildMusicSession {
 
   private activeSfxCleanup: ((shouldRestoreMusic: boolean) => void) | null = null;
 
+  private volumePercent: number;
+
   constructor(options: GuildMusicSessionOptions) {
     this.guildId = options.guildId;
     this.voiceChannelId = options.voiceChannelId;
@@ -126,6 +144,10 @@ export class GuildMusicSession {
     this.reconnectGraceMs = options.reconnectGraceMs ?? RECONNECT_GRACE_MS;
     this.maxQueueLength = options.maxQueueLength ?? MAX_QUEUE_LENGTH;
     this.maxConsecutiveErrors = options.maxConsecutiveErrors ?? MAX_CONSECUTIVE_ERRORS;
+    this.volumePercent = clampVolumePercent(
+      options.initialVolume ?? DEFAULT_MUSIC_VOLUME_PERCENT,
+      DEFAULT_MUSIC_VOLUME_PERCENT,
+    );
 
     if (options.connection) {
       this.connection = options.connection;
@@ -158,6 +180,17 @@ export class GuildMusicSession {
 
   public getState(): SessionState {
     return this.state;
+  }
+
+  public getVolume(): number {
+    return this.volumePercent;
+  }
+
+  public setVolume(volumePercent: number): number {
+    const clamped = clampVolumePercent(volumePercent, this.volumePercent);
+    this.volumePercent = clamped;
+    this.activePipeline?.resource.volume?.setVolume(clamped / 100);
+    return clamped;
   }
 
   public getSnapshot(): SessionSnapshot {
@@ -571,6 +604,7 @@ export class GuildMusicSession {
           this.handleTrackFailure(pipelineError.userMessage);
         }
       });
+      pipeline.resource.volume?.setVolume(this.volumePercent / 100);
       this.activePipeline = pipeline;
       this.player.play(pipeline.resource);
     } catch (err) {
