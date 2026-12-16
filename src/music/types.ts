@@ -6,6 +6,8 @@ export interface TrackRequester {
   tag: string;
 }
 
+export type TrackSource = 'ytdlp' | 'suno';
+
 export interface Track {
   id: string;
   title: string;
@@ -16,6 +18,8 @@ export interface Track {
   thumbnailUrl: string | null;
   requestedById: string;
   requestedByTag: string;
+  source?: TrackSource;
+  sunoMediaUrl?: string;
 }
 
 // eslint-disable-next-line no-shadow
@@ -65,7 +69,7 @@ export class MusicError extends Error {
 
 export interface AudioStreamPipeline {
   resource: AudioResource<Track>;
-  ytdlpProcess: ChildProcess;
+  ytdlpProcess?: ChildProcess;
   ffmpegProcess: ChildProcess;
   destroy: () => void;
 }

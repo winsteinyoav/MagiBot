@@ -7,6 +7,11 @@ import {
   Track,
   TrackRequester,
 } from './types';
+import {
+  createSunoAudioPipeline,
+  isSunoUrl,
+  resolveSunoTrack,
+} from './suno';
 
 export const MAX_QUERY_LENGTH = 500;
 export const MAX_TRACK_DURATION_SEC = 10800; // 3 hours
@@ -18,6 +23,7 @@ const SIGKILL_GRACE_MS = 2_000;
 
 export interface YtdlpDeps {
   spawnFn?: typeof spawn;
+  fetchFn?: typeof fetch;
   ytdlpPath?: string;
   ffmpegPath?: string;
   resolveTimeoutMs?: number;
@@ -424,6 +430,13 @@ export async function resolveTrack(
   deps?: YtdlpDeps,
 ): Promise<Track> {
   const target = buildYtdlpTarget(query);
+  if (isSunoUrl(target)) {
+    return resolveSunoTrack(target, requester, {
+      fetchFn: deps?.fetchFn,
+      resolveTimeoutMs: deps?.resolveTimeoutMs,
+    });
+  }
+
   const spawnFn = deps?.spawnFn ?? spawn;
   const ytdlpPath = deps?.ytdlpPath ?? 'yt-dlp';
   const timeoutMs = deps?.resolveTimeoutMs ?? RESOLVE_TIMEOUT_MS;
@@ -577,6 +590,20 @@ export function createTrackAudioPipeline(
   deps?: YtdlpDeps,
   volumePercent: number = DEFAULT_MUSIC_VOLUME_PERCENT,
 ): AudioStreamPipeline {
+  if (track.source === 'suno' || isSunoUrl(track.url)) {
+    return createSunoAudioPipeline(
+      track,
+      onPipelineError,
+      {
+        fetchFn: deps?.fetchFn,
+        spawnFn: deps?.spawnFn,
+        ffmpegPath: deps?.ffmpegPath,
+        resolveTimeoutMs: deps?.resolveTimeoutMs,
+      },
+      volumePercent,
+    );
+  }
+
   const spawnFn = deps?.spawnFn ?? spawn;
   const ytdlpPath = deps?.ytdlpPath ?? 'yt-dlp';
   const ffmpegPath = deps?.ffmpegPath ?? 'ffmpeg';

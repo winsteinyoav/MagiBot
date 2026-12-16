@@ -37,7 +37,7 @@ const slashCommand = new SlashCommandBuilder()
     .setDescription('Play a track from a URL or search query.')
     .addStringOption((option) => option
       .setName('query')
-      .setDescription('YouTube URL or search query.')
+      .setDescription('YouTube/Suno URL or search query.')
       .setMaxLength(MAX_QUERY_LENGTH)
       .setRequired(true)))
   .addSubcommand((subcommand) => subcommand
