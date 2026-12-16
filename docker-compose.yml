@@ -3,6 +3,8 @@ services:
   main:
     build: .
     image: ${IMAGE_NAME}
+    depends_on:
+      - mongo
     volumes:
       - joinsounds:/app/joinsounds
     environment:
@@ -24,5 +26,12 @@ services:
       - WEBHOOK_TOKEN_BUG=${WEBHOOK_TOKEN_BUG}
       - WEBHOOK_ID_STARTUP=${WEBHOOK_ID_STARTUP}
       - WEBHOOK_TOKEN_STARTUP=${WEBHOOK_TOKEN_STARTUP}
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+
 volumes:
   joinsounds:
+  mongo_data:

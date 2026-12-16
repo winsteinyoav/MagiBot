@@ -6,8 +6,7 @@ if (!config.dburl) {
 }
 const url = config.dburl;
 
-mongoose.connect(`${url}/MagiBot`, {
-  ssl: true,
+mongoose.connect(url, {
   maxPoolSize: 50,
 });
 
