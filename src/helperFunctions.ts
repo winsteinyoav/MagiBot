@@ -76,6 +76,7 @@ export async function findRole(guild: Discord.Guild, ment: string) {
 export const enum buttonInteractionId {
   'confirmation' = 0x0001,
   'queue' = 0x1001,
+  'music' = 0x1002,
 }
 
 export async function notifyAboutSlashCommand(

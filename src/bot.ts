@@ -17,6 +17,8 @@ import { sendJoinEvent } from './webhooks';
 import { checkApplicationCommand } from './applicationCommandHandler';
 import { onVoiceStateChange } from './voiceChannelManager';
 import { onInteraction } from './commands/queue/buttonInteractions';
+import { onMusicButtonInteraction } from './music/buttonInteractions';
+import { musicManager } from './music/musicManager';
 import { checkGuild } from './dbHelpers';
 import { initPostHog, shutdownPostHog } from './analytics';
 
@@ -96,6 +98,9 @@ bot.on('interactionCreate', async (interaction) => {
     if (await onInteraction(interaction)) {
       return;
     }
+    if (await onMusicButtonInteraction(interaction)) {
+      return;
+    }
     // more handlers could be added here
   }
   if (interaction.isCommand()) {
@@ -150,6 +155,7 @@ Owner is: ${getUserMention(guild.ownerId)} (ID: ${
 });
 
 bot.on('guildDelete', async (guild) => {
+  musicManager.handleGuildDelete(guild.id);
   if (guild.available) {
     await sendJoinEvent(
       `:x: left ${guild.name} (${guild.memberCount} users, ID: ${guild.id})`,
@@ -167,7 +173,26 @@ bot.on('disconnect', () => {
   console.log('Disconnected!');
 });
 
+let shuttingDown = false;
+const handleShutdownSignal = () => {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  musicManager.destroyAllSessions();
+  shutdownPostHog();
+  bot.destroy();
+  const exitTimer = setTimeout(() => {
+    process.exit(0);
+  }, 500);
+  exitTimer.unref();
+};
+
+process.on('SIGINT', handleShutdownSignal);
+process.on('SIGTERM', handleShutdownSignal);
+
 process.on('exit', () => {
+  musicManager.destroyAllSessions();
   shutdownPostHog();
 });
 

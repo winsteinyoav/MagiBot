@@ -11,6 +11,7 @@ import { info } from './info';
 import { vote } from './vote';
 import { help } from './help';
 import { queue } from './queue';
+import { music } from './music';
 import { admin } from './admin/adminApplicationCommands';
 import { MagibotSlashCommand } from '../types/command';
 
@@ -26,6 +27,7 @@ export const globalApplicationCommandsForEveryone: {
   profile,
   joinsound,
   leavesound,
+  music,
   info,
   vote,
   help,

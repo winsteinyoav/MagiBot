@@ -291,6 +291,7 @@ startForWin.txt
 
 # MagiBot specific files
 dist/
+.test-dist/
 .env
 botlistTokens.json
 

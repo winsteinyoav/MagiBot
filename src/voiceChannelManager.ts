@@ -22,6 +22,23 @@ import {
 } from './shared_assets';
 import { saveJoinsoundsPlayedOfShard } from './statTracking';
 import { trackJoinsoundPlayed, trackGenericEvent } from './analytics';
+import { musicManager } from './music/musicManager';
+
+interface ActiveJoinsoundPlayback {
+  player: AudioPlayer;
+  timeout: ReturnType<typeof setTimeout>;
+}
+
+const activeJoinsounds = new Map<string, ActiveJoinsoundPlayback>();
+
+musicManager.registerBeforeJoinHook((guildId) => {
+  const active = activeJoinsounds.get(guildId);
+  if (active) {
+    activeJoinsounds.delete(guildId);
+    clearTimeout(active.timeout);
+    active.player.removeAllListeners().stop(true);
+  }
+});
 
 async function isStillMuted(userID: string, guildID: string) {
   const find = await StillMutedModel.findOne({
@@ -32,15 +49,21 @@ async function isStillMuted(userID: string, guildID: string) {
 }
 
 function clearConnectionAndPlayer(
+  guildId: string,
   connection: VoiceConnection,
   player: AudioPlayer,
-  // eslint-disable-next-line no-undef
-  timeout?: NodeJS.Timeout,
+  timeout?: ReturnType<typeof setTimeout>,
 ) {
   if (timeout) {
     clearTimeout(timeout);
   }
-  connection.destroy();
+  const active = activeJoinsounds.get(guildId);
+  if (active && active.player === player) {
+    activeJoinsounds.delete(guildId);
+  }
+  if (!musicManager.hasActiveSession(guildId)) {
+    connection.destroy();
+  }
   player.removeAllListeners().stop(true); // To be sure noone listens to this anymore
 }
 
@@ -50,6 +73,16 @@ function playSoundInChannel(
   channel: VoiceBasedChannel,
   guild: Guild,
 ) {
+  if (musicManager.hasActiveSession(guild.id)) {
+    return;
+  }
+  const previousActive = activeJoinsounds.get(guild.id);
+  if (previousActive) {
+    activeJoinsounds.delete(guild.id);
+    clearTimeout(previousActive.timeout);
+    previousActive.player.removeAllListeners().stop(true);
+  }
+
   const connection = joinVoiceChannel({
     channelId: channel.id,
     guildId: guild.id,
@@ -71,18 +104,20 @@ function playSoundInChannel(
     // so when something goes wrong this will time out latest 4 seconds after;
     // this also gives the bot 4 seconds to connect and start playing when it actually works
     const timeout = setTimeout(() => {
-      clearConnectionAndPlayer(connection, player);
+      clearConnectionAndPlayer(guild.id, connection, player);
     }, 12 * 1000);
+    activeJoinsounds.set(guild.id, { player, timeout });
+
     player.on('stateChange', (state) => {
       if (state.status === AudioPlayerStatus.Playing) {
         if (state.playbackDuration > 0) {
           // this occurs *after* the sound has finished
-          clearConnectionAndPlayer(connection, player, timeout);
+          clearConnectionAndPlayer(guild.id, connection, player, timeout);
         }
       }
     });
     player.on('error', (err) => {
-      clearConnectionAndPlayer(connection, player, timeout);
+      clearConnectionAndPlayer(guild.id, connection, player, timeout);
       catchErrorOnDiscord(
         `**Dispatcher Error (${
           (err.toString && err.toString()) || 'NONE'
@@ -93,7 +128,7 @@ function playSoundInChannel(
     });
   } catch (err) {
     console.error(err);
-    clearConnectionAndPlayer(connection, player);
+    clearConnectionAndPlayer(guild.id, connection, player);
   }
 }
 
@@ -107,9 +142,14 @@ async function tryPlayJoinsound(newState: VoiceState, newVc: VoiceBasedChannel):
     newState.guild.id,
     newState.guild.ownerId,
   );
+  const activeMusic = musicManager.getSession(newState.guild.id);
+  const isSameVcAsMusic = Boolean(
+    activeMusic && activeMusic.voiceChannelId === newVc.id,
+  );
   if (
     !newState.guild.members.me
-    || newState.guild.members.me.voice.channel
+    || (activeMusic && !isSameVcAsMusic)
+    || (!activeMusic && newState.guild.members.me.voice.channel)
     || newState.id === newState.guild.members.me.user.id
     || !newVc.joinable
     || (!(await isJoinableVc(newState.guild.id, newVc.id))
@@ -149,6 +189,29 @@ async function tryPlayJoinsound(newState: VoiceState, newVc: VoiceBasedChannel):
     return false;
   }
 
+  const currentMusic = musicManager.getSession(newState.guild.id);
+  if (currentMusic) {
+    if (currentMusic.voiceChannelId !== newVc.id) {
+      return false;
+    }
+    const played = currentMusic.interruptWithSoundEffect(sound);
+    if (!played) {
+      return false;
+    }
+    saveJoinsoundsPlayedOfShard(-1);
+    trackJoinsoundPlayed({
+      userId: newState.member!.id,
+      properties: {
+        guildId: newState.guild.id,
+      },
+    });
+    return true;
+  }
+
+  if (newState.guild.members.me.voice.channel) {
+    return false;
+  }
+
   trackJoinsoundPlayed({
     userId: newState.member!.id,
     properties: {
@@ -164,9 +227,14 @@ async function tryPlayLeavesound(
   oldState: VoiceState,
   oldChannel: VoiceBasedChannel,
 ): Promise<boolean> {
+  const activeMusic = musicManager.getSession(oldState.guild.id);
+  const isSameVcAsMusic = Boolean(
+    activeMusic && activeMusic.voiceChannelId === oldChannel.id,
+  );
   if (
     !oldState.guild.members.me
-    || oldState.guild.members.me.voice.channel
+    || (activeMusic && !isSameVcAsMusic)
+    || (!activeMusic && oldState.guild.members.me.voice.channel)
     || !oldChannel.joinable
     || !channelHasNonBotMembers(oldChannel)
     || !(await isJoinableVc(oldState.guild.id, oldChannel.id))
@@ -194,6 +262,30 @@ async function tryPlayLeavesound(
     return false;
   }
 
+  const currentMusic = musicManager.getSession(oldState.guild.id);
+  if (currentMusic) {
+    if (currentMusic.voiceChannelId !== oldChannel.id) {
+      return false;
+    }
+    const played = currentMusic.interruptWithSoundEffect(sound);
+    if (!played) {
+      return false;
+    }
+    saveJoinsoundsPlayedOfShard(-1);
+    trackGenericEvent({
+      userId: oldState.member!.id,
+      event: 'voice_channel_leavesound_played',
+      properties: {
+        guildId: oldState.guild.id,
+      },
+    });
+    return true;
+  }
+
+  if (oldState.guild.members.me.voice.channel) {
+    return false;
+  }
+
   trackGenericEvent({
     userId: oldState.member!.id,
     event: 'voice_channel_leavesound_played',
@@ -210,6 +302,8 @@ export async function onVoiceStateChange(
   oldState: VoiceState,
   newState: VoiceState,
 ) {
+  musicManager.handleVoiceStateUpdate(oldState, newState);
+
   const newVc = newState.channel;
   const oldVc = oldState.channel;
   if (

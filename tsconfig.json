@@ -1,6 +1,6 @@
 {
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", "dist"],
+  "exclude": ["node_modules", "dist", "test", ".test-dist"],
   "compilerOptions": {
     "target": "ES2020",
     "module": "commonjs",
